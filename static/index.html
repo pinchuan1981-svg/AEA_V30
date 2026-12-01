@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 小說純機械標點校正系統 V30</title>
+  <style>
+    :root {
+      --surface-bg: #f4f6f9;
+      --panel-bg: #ffffff;
+      --muted-bg: #eef2f6;
+      --line-color: #d6dde6;
+      --ink-main: #182230;
+      --ink-sub: #4b5a6e;
+      --brand: #2563eb;
+      --brand-dark: #1d4ed8;
+      --run-accent: #0f766e;
+      --run-bg: #f0fdfa;
+      --run-border: #99f6e4;
+      --ok-main: #15803d;
+      --ok-bg: #ecfdf5;
+      --err-main: #b91c1c;
+      --err-bg: #fef2f2;
+      --peak-bar: #d97706;
+      --peak-bg: #fef3c7;
+      --peak-ink: #92400e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--surface-bg);
+      color: var(--ink-main);
+      font-family: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+      line-height: 1.6;
+    }
+
+    .page-shell {
+      max-width: 920px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 1px solid var(--line-color);
+      padding-bottom: 10px;
+    }
+
+    .top-bar h1 {
+      margin: 0;
+      font-size: 1.4rem;
+    }
+
+    .top-bar p {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--ink-sub);
+    }
+
+    .panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--line-color);
+      border-radius: 10px;
+      padding: 20px 22px;
+    }
+
+    .guide-details {
+      background: var(--panel-bg);
+      border: 1px solid var(--line-color);
+      border-radius: 10px;
+      padding: 14px 22px;
+    }
+
+    .guide-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--ink-main);
+      list-style: none;
+      user-select: none;
+    }
+
+    .guide-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .guide-summary-hint {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--brand);
+    }
+
+    .guide-warning {
+      margin: 14px 0 16px;
+      padding: 10px 14px;
+      border-radius: 7px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #78350f;
+      font-size: 0.86rem;
+    }
+
+    .guide-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .guide-card {
+      border: 1px solid var(--line-color);
+      border-radius: 8px;
+      padding: 12px 15px;
+      background: #fafbfd;
+    }
+
+    .guide-card-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .guide-index {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--brand);
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .guide-desc {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+      color: var(--ink-main);
+    }
+
+    .guide-example {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: 6px;
+      background: var(--muted-bg);
+      font-size: 0.86rem;
+    }
+
+    .ex-label {
+      font-weight: 700;
+      color: var(--ink-sub);
+    }
+
+    .ex-before {
+      font-family: Consolas, "Microsoft JhengHei", monospace;
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .ex-arrow {
+      font-weight: 700;
+      color: var(--ink-sub);
+    }
+
+    .ex-after {
+      font-family: Consolas, "Microsoft JhengHei", monospace;
+      background: #dcfce7;
+      color: #166534;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .ex-note {
+      font-size: 0.8rem;
+      color: var(--ink-sub);
+    }
+
+    .panel-run {
+      border-color: var(--run-border);
+      background: linear-gradient(180deg, #ffffff 0%, #fbfffe 100%);
+    }
+
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .panel-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .panel-head h2 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+
+    .scope-badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    .scope-run {
+      background: var(--run-bg);
+      color: var(--run-accent);
+      border: 1px solid var(--run-border);
+    }
+
+    .scope-total {
+      background: #eff6ff;
+      color: var(--brand);
+      border: 1px solid #bfdbfe;
+    }
+
+    .file-input-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .upload-zone {
+      display: block;
+      border: 2px dashed #b4c0cf;
+      border-radius: 10px;
+      background: var(--muted-bg);
+      padding: 26px 18px;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .upload-zone:hover,
+    .upload-zone.is-dragging {
+      border-color: var(--brand);
+      background: #eff6ff;
+    }
+
+    .file-input-hidden:focus-visible + .upload-zone {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    .upload-title {
+      display: block;
+      margin: 0 0 4px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--ink-main);
+    }
+
+    .upload-note {
+      display: block;
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--ink-sub);
+    }
+
+    .picked-name {
+      display: block;
+      margin-top: 10px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--brand);
+    }
+
+    .btn-row {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .action-btn,
+    .download-anchor {
+      display: inline-flex;
+      align-items: center;
+      padding: 9px 18px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .action-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-run {
+      background: var(--brand);
+      color: #ffffff;
+    }
+
+    .btn-run:hover:not(:disabled) {
+      background: var(--brand-dark);
+    }
+
+    .btn-dl {
+      background: var(--ok-main);
+      color: #ffffff;
+    }
+
+    .btn-dl:hover {
+      background: #166534;
+    }
+
+    .btn-run-export {
+      background: var(--run-accent);
+      color: #ffffff;
+    }
+
+    .btn-run-export:hover:not(:disabled) {
+      background: #115e59;
+    }
+
+    .btn-outline {
+      background: var(--muted-bg);
+      color: var(--ink-main);
+      border-color: var(--line-color);
+    }
+
+    .btn-outline:hover:not(:disabled) {
+      background: #e2e8f0;
+    }
+
+    .error-banner {
+      margin-top: 14px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: var(--err-bg);
+      border: 1px solid #fecaca;
+      color: var(--err-main);
+      display: none;
+    }
+
+    .error-banner.show {
+      display: block;
+    }
+
+    .empty-state {
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: 8px;
+      background: var(--muted-bg);
+      color: var(--ink-sub);
+      font-size: 0.9rem;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin: 0 0 14px;
+    }
+
+    .metric-card {
+      background: var(--ok-bg);
+      border: 1px solid #bbf7d0;
+      border-radius: 7px;
+      padding: 8px 12px;
+    }
+
+    .metric-card small {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--ink-sub);
+    }
+
+    .metric-card strong {
+      font-size: 1rem;
+    }
+
+    .sub-block {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line-color);
+    }
+
+    .sub-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .sub-head h3 {
+      margin: 0;
+      font-size: 0.98rem;
+    }
+
+    .rank-total {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--ink-sub);
+    }
+
+    .rank-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .rank-item {
+      display: grid;
+      gap: 5px;
+    }
+
+    .rank-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+
+    .rank-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .rank-key {
+      font-family: Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--ink-sub);
+    }
+
+    .peak-tag {
+      background: var(--peak-bg);
+      color: var(--peak-ink);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .bar-bg {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--muted-bg);
+      overflow: hidden;
+    }
+
+    .bar-val {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand);
+    }
+
+    .bar-val.is-run {
+      background: var(--run-accent);
+    }
+
+    .bar-val.is-peak {
+      background: var(--peak-bar);
+    }
+
+    .export-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .category-select {
+      min-width: 260px;
+      padding: 9px 12px;
+      border: 1px solid var(--line-color);
+      border-radius: 7px;
+      font-size: 0.92rem;
+      background: #ffffff;
+      color: var(--ink-main);
+    }
+
+    .footnote {
+      margin: 10px 0 0;
+      font-size: 0.84rem;
+      color: var(--ink-sub);
+    }
+  </style>
+</head>
+<body>
+  <main class="page-shell">
+    <header class="top-bar">
+      <h1>AI 小說純機械標點校正系統</h1>
+      <p>V30 單機個人版 · 全本地無切塊自動執行</p>
+    </header>
+
+    <details class="guide-details">
+      <summary class="guide-summary">
+        <span>七大類別自動校正規則說明與範例</span>
+        <span class="guide-summary-hint">點擊展開／收合規則對照表</span>
+      </summary>
+
+      <p class="guide-warning">
+        適用範圍提醒：本系統專為現代繁體中文小說正文設計，僅針對字元形態明確的標點失誤進行機械修正；請勿用於程式碼手冊、原始資料表或數學公式文件。
+      </p>
+
+      <div class="guide-grid">
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">1</span>
+            <strong>漢字夾心半形標點</strong>
+            <span class="rank-key">CJK_SANDWICH_PUNCT</span>
+          </div>
+          <p class="guide-desc">
+            當半形標點（, . ? ! : ;）左右兩側都緊鄰中文字時，自動轉為對應的全形標點；若任一側為英數字（如小數點 3.14、時間 12:30 或網址）則維持原樣。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">他說,這不可能?</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">他說，這不可能？</span>
+            <span class="ex-note">（保留 3.14 與 12:30）</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">2</span>
+            <strong>譯名中點統一</strong>
+            <span class="rank-key">MIDDLE_DOT_NORM</span>
+          </div>
+          <p class="guide-desc">
+            當日文片假名中點（・）、連字點（‧）或實心圓點（•）夾在兩個中文字之間時，統一標準化為中點（·），用於規範外國人名與音譯地名；行首項目符號與分隔線不受影響。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">阿爾伯特・愛因斯坦</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">阿爾伯特·愛因斯坦</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">3</span>
+            <strong>刪節號規範化</strong>
+            <span class="rank-key">REC_ELLIPSIS</span>
+          </div>
+          <p class="guide-desc">
+            將正文中連續 3 個以上的半形點（...）、全形句號（。。。）、過長刪節號（………），或緊鄰中文字的單個孤立刪節號（…），統一規範為標準雙字寬六點刪節號（……）；獨立成行的點號分隔線與網址內點號會完整保留。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">不可能。。。他…說</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">不可能……他……說</span>
+            <span class="ex-note">（獨立行 ......... 不動）</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">4</span>
+            <strong>重複停頓標點收斂</strong>
+            <span class="rank-key">DUPLICATE_PAUSE_PUNCT</span>
+          </div>
+          <p class="guide-desc">
+            當中文後方緊接連續 2 個以上相同的全形停頓標點（，， 。。 、、 ；； ：：）時，判定為按鍵連擊手誤並收斂為單一標點；問號（？？）、驚嘆號（！！）、刪節號（……）及引號內的標點範例（如「，。」）皆保留不改。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">他走了，，沒有回答。。</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">他走了，沒有回答。</span>
+            <span class="ex-note">（保留「，。」與！！）</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">5</span>
+            <strong>成對半形括號轉全形</strong>
+            <span class="rank-key">REC_CJK_BRACKET</span>
+          </div>
+          <p class="guide-desc">
+            同一行內完整成對閉合的半形圓括號 (...) 或方括號 [...]，只要內部包含至少一個中文字，且左括號前方不是英數字或底線、亦非巢狀括號時，自動轉為全形括號 （...） 或 ［...］。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">他(低聲)說這是[備註]</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">他（低聲）說這是［備註］</span>
+            <span class="ex-note">（保留 func(參數) 與 (2026)）</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">6</span>
+            <strong>全書共現書名號修正</strong>
+            <span class="rank-key">CORPUS_VERIFIED_BOOK_TITLE</span>
+          </div>
+          <p class="guide-desc">
+            先掃描全書已正確使用單層標準書名號《書名》的作品名稱建立客觀清單；只有當全書其他地方出現完全同名的半形雙尖括號 &lt;&lt;書名&gt;&gt; 或雙重書名號《《書名》》時，才自動修正為標準《書名》，不猜測書名亦不更動合法巢狀書名號。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">全書已有《紅樓夢》時：&lt;&lt;紅樓夢&gt;&gt;</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">《紅樓夢》</span>
+            <span class="ex-note">（保留《〈紅樓夢〉評論》）</span>
+          </div>
+        </article>
+
+        <article class="guide-card">
+          <div class="guide-card-head">
+            <span class="guide-index">7</span>
+            <strong>全形標點多餘半形空格清理</strong>
+            <span class="rank-key">REC_CJK_FULLWIDTH_SPACE</span>
+          </div>
+          <p class="guide-desc">
+            針對常見全形標點（， 。 ！ ？ ： ； （ ） 【 】）左右兩側緊鄰的半形空白，僅當空白的另一側也是中文字或上述全形標點時才刪除；中英混排的空格、段首縮排與全形空白皆完整保留。
+          </p>
+          <div class="guide-example">
+            <span class="ex-label">範例</span>
+            <span class="ex-before">你好 ， 世界</span>
+            <span class="ex-arrow">➔</span>
+            <span class="ex-after">你好，世界</span>
+            <span class="ex-note">（保留「中文， English」與段首縮排）</span>
+          </div>
+        </article>
+      </div>
+    </details>
+
+    <section class="panel" aria-labelledby="sec-upload">
+      <div class="panel-head">
+        <div class="panel-title-group">
+          <h2 id="sec-upload">1. 上傳小說並執行校正</h2>
+        </div>
+      </div>
+
+      <input
+        id="file-picker"
+        class="file-input-hidden"
+        type="file"
+        accept=".txt,.md,.docx,.epub"
+      >
+      <label id="upload-zone" class="upload-zone" for="file-picker">
+        <span class="upload-title">點擊此處選取小說檔案，或直接拖曳檔案至此框內</span>
+        <span class="upload-note">支援 .txt / .md / .docx / .epub（限現代繁體中文小說正文）</span>
+        <span id="picked-name" class="picked-name"></span>
+      </label>
+
+      <div class="btn-row">
+        <button id="run-btn" class="action-btn btn-run" type="button" disabled>開始自動校正</button>
+      </div>
+      <div id="error-banner" class="error-banner" role="alert"></div>
+    </section>
+
+    <section class="panel panel-run" aria-labelledby="sec-current-run">
+      <div class="panel-head">
+        <div class="panel-title-group">
+          <h2 id="sec-current-run">2. 本次校正結果與微切片</h2>
+          <span class="scope-badge scope-run">單次分析</span>
+        </div>
+        <span id="current-run-total" class="rank-total">尚未執行本次校正</span>
+      </div>
+
+      <p id="current-run-empty" class="empty-state">
+        上傳小說並按下「開始自動校正」後，這裡會顯示本次校正定稿下載、本次七大類別次數與本次專屬微切片（JSONL）。
+      </p>
+
+      <div id="current-run-body" class="hidden">
+        <div id="current-metrics" class="metrics"></div>
+
+        <div class="btn-row">
+          <a id="download-txt-link" class="download-anchor btn-dl" href="#">下載本次校正定稿 .txt</a>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-head">
+            <h3>本次校正七大類別次數</h3>
+            <span id="current-source-name" class="rank-total"></span>
+          </div>
+          <div id="current-rank-grid" class="rank-grid"></div>
+        </div>
+
+        <div class="sub-block">
+          <div class="sub-head">
+            <h3>下載本次校正微切片（JSONL）</h3>
+          </div>
+          <div class="export-bar">
+            <select id="current-category-select" class="category-select" aria-label="篩選本次微切片類別">
+              <option value="">本次全部類別微切片</option>
+              <option value="CJK_SANDWICH_PUNCT">漢字夾心半形標點（CJK_SANDWICH_PUNCT）</option>
+              <option value="MIDDLE_DOT_NORM">譯名中點統一（MIDDLE_DOT_NORM）</option>
+              <option value="REC_ELLIPSIS">刪節號規範化（REC_ELLIPSIS）</option>
+              <option value="DUPLICATE_PAUSE_PUNCT">重複停頓標點收斂（DUPLICATE_PAUSE_PUNCT）</option>
+              <option value="REC_CJK_BRACKET">成對半形括號轉全形（REC_CJK_BRACKET）</option>
+              <option value="CORPUS_VERIFIED_BOOK_TITLE">全書共現書名號修正（CORPUS_VERIFIED_BOOK_TITLE）</option>
+              <option value="REC_CJK_FULLWIDTH_SPACE">全形標點多餘半形空格清理（REC_CJK_FULLWIDTH_SPACE）</option>
+            </select>
+            <button id="current-export-btn" class="action-btn btn-run-export" type="button" disabled>
+              下載本次微切片（JSONL）
+            </button>
+          </div>
+          <p class="footnote">僅包含剛才這本小說的微切片紀錄，方便單獨抽檢本冊修正品質。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="sec-total-stats">
+      <div class="panel-head">
+        <div class="panel-title-group">
+          <h2 id="sec-total-stats">3. 歷史總累計七大類別次數</h2>
+          <span class="scope-badge scope-total">資料庫累計</span>
+        </div>
+        <span id="total-rank-label" class="rank-total">總累計修正：0 次</span>
+      </div>
+      <div id="total-rank-grid" class="rank-grid"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="sec-total-export">
+      <div class="panel-head">
+        <div class="panel-title-group">
+          <h2 id="sec-total-export">4. 資料庫全體微切片匯出（JSONL）</h2>
+          <span class="scope-badge scope-total">資料庫全體</span>
+        </div>
+      </div>
+      <div class="export-bar">
+        <select id="total-category-select" class="category-select" aria-label="篩選全體微切片類別">
+          <option value="">資料庫全部類別（歷史全體微切片）</option>
+          <option value="CJK_SANDWICH_PUNCT">漢字夾心半形標點（CJK_SANDWICH_PUNCT）</option>
+          <option value="MIDDLE_DOT_NORM">譯名中點統一（MIDDLE_DOT_NORM）</option>
+          <option value="REC_ELLIPSIS">刪節號規範化（REC_ELLIPSIS）</option>
+          <option value="DUPLICATE_PAUSE_PUNCT">重複停頓標點收斂（DUPLICATE_PAUSE_PUNCT）</option>
+          <option value="REC_CJK_BRACKET">成對半形括號轉全形（REC_CJK_BRACKET）</option>
+          <option value="CORPUS_VERIFIED_BOOK_TITLE">全書共現書名號修正（CORPUS_VERIFIED_BOOK_TITLE）</option>
+          <option value="REC_CJK_FULLWIDTH_SPACE">全形標點多餘半形空格清理（REC_CJK_FULLWIDTH_SPACE）</option>
+        </select>
+        <button id="total-export-btn" class="action-btn btn-outline" type="button">
+          匯出全體微切片（JSONL）
+        </button>
+      </div>
+      <p class="footnote">從本地 PostgreSQL 匯出歷次累積的所有微切片，每筆含修正點前後各 40 字語境。</p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var CATEGORY_ORDER = [
+        "CJK_SANDWICH_PUNCT",
+        "MIDDLE_DOT_NORM",
+        "REC_ELLIPSIS",
+        "DUPLICATE_PAUSE_PUNCT",
+        "REC_CJK_BRACKET",
+        "CORPUS_VERIFIED_BOOK_TITLE",
+        "REC_CJK_FULLWIDTH_SPACE"
+      ];
+
+      var CATEGORY_TITLES = {
+        CJK_SANDWICH_PUNCT: "漢字夾心半形標點",
+        MIDDLE_DOT_NORM: "譯名中點統一",
+        REC_ELLIPSIS: "刪節號規範化",
+        DUPLICATE_PAUSE_PUNCT: "重複停頓標點收斂",
+        REC_CJK_BRACKET: "成對半形括號轉全形",
+        CORPUS_VERIFIED_BOOK_TITLE: "全書共現書名號修正",
+        REC_CJK_FULLWIDTH_SPACE: "全形標點多餘空格清理"
+      };
+
+      var elements = {
+        zone: document.getElementById("upload-zone"),
+        picker: document.getElementById("file-picker"),
+        pickedName: document.getElementById("picked-name"),
+        runBtn: document.getElementById("run-btn"),
+        errorBanner: document.getElementById("error-banner"),
+        currentRunTotal: document.getElementById("current-run-total"),
+        currentRunEmpty: document.getElementById("current-run-empty"),
+        currentRunBody: document.getElementById("current-run-body"),
+        currentMetrics: document.getElementById("current-metrics"),
+        downloadTxtLink: document.getElementById("download-txt-link"),
+        currentSourceName: document.getElementById("current-source-name"),
+        currentRankGrid: document.getElementById("current-rank-grid"),
+        currentCategorySelect: document.getElementById("current-category-select"),
+        currentExportBtn: document.getElementById("current-export-btn"),
+        totalRankLabel: document.getElementById("total-rank-label"),
+        totalRankGrid: document.getElementById("total-rank-grid"),
+        totalCategorySelect: document.getElementById("total-category-select"),
+        totalExportBtn: document.getElementById("total-export-btn")
+      };
+
+      var selectedFile = null;
+      var latestRunSlicesUrl = "";
+
+      function updatePickedFile(file) {
+        selectedFile = file || null;
+        elements.pickedName.textContent = selectedFile
+          ? "已選取檔案：" + selectedFile.name
+          : "";
+        elements.runBtn.disabled = !selectedFile;
+      }
+
+      function showError(message) {
+        elements.errorBanner.textContent = "執行失敗：" + message;
+        elements.errorBanner.classList.add("show");
+      }
+
+      function clearError() {
+        elements.errorBanner.textContent = "";
+        elements.errorBanner.classList.remove("show");
+      }
+
+      function createMetricCard(label, value) {
+        var card = document.createElement("div");
+        card.className = "metric-card";
+        var caption = document.createElement("small");
+        caption.textContent = label;
+        var number = document.createElement("strong");
+        number.textContent = value;
+        card.appendChild(caption);
+        card.appendChild(number);
+        return card;
+      }
+
+      function renderCategoryBars(container, items, options) {
+        var highest = items.reduce(function (peak, item) {
+          return item.total_count > peak ? item.total_count : peak;
+        }, 0);
+
+        container.replaceChildren();
+
+        items.forEach(function (item) {
+          var row = document.createElement("div");
+          row.className = "rank-item";
+
+          var head = document.createElement("div");
+          head.className = "rank-head";
+
+          var left = document.createElement("div");
+          left.className = "rank-name";
+
+          var label = document.createElement("strong");
+          label.textContent = CATEGORY_TITLES[item.rule_category] || item.rule_category;
+          left.appendChild(label);
+
+          var key = document.createElement("span");
+          key.className = "rank-key";
+          key.textContent = item.rule_category;
+          left.appendChild(key);
+
+          if (item.is_top_category) {
+            var tag = document.createElement("span");
+            tag.className = "peak-tag";
+            tag.textContent = options.peakLabel;
+            left.appendChild(tag);
+          }
+
+          var count = document.createElement("strong");
+          count.textContent = item.total_count.toLocaleString() + " 次";
+
+          head.appendChild(left);
+          head.appendChild(count);
+
+          var barBg = document.createElement("div");
+          barBg.className = "bar-bg";
+          var barVal = document.createElement("div");
+          barVal.className = item.is_top_category
+            ? "bar-val is-peak"
+            : options.barClass;
+          var widthPct = highest > 0 ? Math.round((item.total_count / highest) * 100) : 0;
+          barVal.style.width = widthPct + "%";
+          barBg.appendChild(barVal);
+
+          row.appendChild(head);
+          row.appendChild(barBg);
+          container.appendChild(row);
+        });
+      }
+
+      function buildCurrentRunRankingItems(incrementsMap) {
+        var source = incrementsMap || {};
+        var items = CATEGORY_ORDER.map(function (category) {
+          return {
+            rule_category: category,
+            total_count: Number(source[category] || 0),
+            is_top_category: false
+          };
+        });
+
+        items.sort(function (a, b) {
+          if (b.total_count !== a.total_count) {
+            return b.total_count - a.total_count;
+          }
+          return a.rule_category.localeCompare(b.rule_category);
+        });
+
+        var maxCount = items.length > 0 ? items[0].total_count : 0;
+        if (maxCount > 0) {
+          items.forEach(function (item) {
+            item.is_top_category = item.total_count === maxCount;
+          });
+        }
+        return items;
+      }
+
+      function renderCurrentRunResult(result) {
+        elements.currentRunEmpty.classList.add("hidden");
+        elements.currentRunBody.classList.remove("hidden");
+
+        elements.currentRunTotal.textContent =
+          "本次修正總計：" + result.total_corrections.toLocaleString() + " 次";
+        elements.currentSourceName.textContent = "來源檔：" + result.source_filename;
+
+        elements.currentMetrics.replaceChildren();
+        elements.currentMetrics.appendChild(
+          createMetricCard("偵測編碼", result.detected_encoding)
+        );
+        elements.currentMetrics.appendChild(
+          createMetricCard("原文字數", result.char_count_before.toLocaleString() + " 字")
+        );
+        elements.currentMetrics.appendChild(
+          createMetricCard("定稿字數", result.char_count_after.toLocaleString() + " 字")
+        );
+        elements.currentMetrics.appendChild(
+          createMetricCard("本次修正總數", result.total_corrections.toLocaleString() + " 處")
+        );
+
+        elements.downloadTxtLink.href = result.download_url;
+        elements.downloadTxtLink.download = result.exported_filename;
+        elements.downloadTxtLink.textContent =
+          "下載本次校正定稿 .txt（" + result.exported_filename + "）";
+
+        var currentItems = buildCurrentRunRankingItems(result.category_increments);
+        renderCategoryBars(elements.currentRankGrid, currentItems, {
+          peakLabel: "本次最高",
+          barClass: "bar-val is-run"
+        });
+
+        latestRunSlicesUrl = result.slices_download_url || "";
+        elements.currentCategorySelect.value = "";
+        elements.currentExportBtn.disabled = !latestRunSlicesUrl;
+      }
+
+      function renderTotalRanking(stats) {
+        var total = stats.total_corrections || 0;
+        var list = stats.categories || [];
+        elements.totalRankLabel.textContent =
+          "總累計修正：" + total.toLocaleString() + " 次";
+        renderCategoryBars(elements.totalRankGrid, list, {
+          peakLabel: "累計最高",
+          barClass: "bar-val"
+        });
+      }
+
+      function refreshTotalRanking() {
+        fetch("/api/stats/categories")
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error("HTTP " + response.status);
+            }
+            return response.json();
+          })
+          .then(function (stats) {
+            renderTotalRanking(stats);
+          })
+          .catch(function (err) {
+            elements.totalRankLabel.textContent = "總累計載入失敗：" + err.message;
+          });
+      }
+
+      function submitBookForCorrection() {
+        if (!selectedFile) {
+          return;
+        }
+        clearError();
+        elements.runBtn.disabled = true;
+        elements.runBtn.textContent = "自動校正中...";
+
+        var body = new FormData();
+        body.append("file", selectedFile);
+
+        fetch("/api/process", {
+          method: "POST",
+          body: body
+        })
+          .then(function (response) {
+            return response.json().then(function (payload) {
+              if (!response.ok) {
+                var detail = payload && payload.detail ? payload.detail : "HTTP " + response.status;
+                throw new Error(detail);
+              }
+              return payload;
+            });
+          })
+          .then(function (payload) {
+            renderCurrentRunResult(payload);
+            refreshTotalRanking();
+          })
+          .catch(function (err) {
+            showError(err.message);
+          })
+          .finally(function () {
+            elements.runBtn.disabled = !selectedFile;
+            elements.runBtn.textContent = "開始自動校正";
+          });
+      }
+
+      function triggerCurrentRunExport() {
+        if (!latestRunSlicesUrl) {
+          return;
+        }
+        var category = elements.currentCategorySelect.value;
+        var targetUrl = category
+          ? latestRunSlicesUrl + "?category=" + encodeURIComponent(category)
+          : latestRunSlicesUrl;
+        window.location.href = targetUrl;
+      }
+
+      function triggerTotalExport() {
+        var category = elements.totalCategorySelect.value;
+        var targetUrl = category
+          ? "/api/micro-slices/export?category=" + encodeURIComponent(category)
+          : "/api/micro-slices/export";
+        window.location.href = targetUrl;
+      }
+
+      elements.zone.addEventListener("dragover", function (event) {
+        event.preventDefault();
+        elements.zone.classList.add("is-dragging");
+      });
+
+      elements.zone.addEventListener("dragleave", function () {
+        elements.zone.classList.remove("is-dragging");
+      });
+
+      elements.zone.addEventListener("drop", function (event) {
+        event.preventDefault();
+        elements.zone.classList.remove("is-dragging");
+        if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+          updatePickedFile(event.dataTransfer.files[0]);
+        }
+      });
+
+      elements.picker.addEventListener("change", function () {
+        if (elements.picker.files && elements.picker.files.length > 0) {
+          updatePickedFile(elements.picker.files[0]);
+        }
+      });
+
+      elements.runBtn.addEventListener("click", submitBookForCorrection);
+      elements.currentExportBtn.addEventListener("click", triggerCurrentRunExport);
+      elements.totalExportBtn.addEventListener("click", triggerTotalExport);
+
+      refreshTotalRanking();
+    })();
+  </script>
+</body>
+</html>
