@@ -26,7 +26,7 @@ class _FakeCorrectionStore:
         }
         self.jsonl_rows: list[str] = []
 
-    def verify_database_ready(self) -> None:
+    def verify_cold_db_ready(self) -> None:
         return
 
     def persist_correction_batch(

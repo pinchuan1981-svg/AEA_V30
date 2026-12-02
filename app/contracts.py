@@ -3,28 +3,30 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ------------------------------------------------------------------------------
 # 1. 系統常數、本地路徑與環境組態
 # ------------------------------------------------------------------------------
 
-PROJECT_NAME: Final[str] = "AI_Editor_Assistant_V30_Personal"
-CONTRACT_VERSION: Final[str] = "30.0.0"
+PROJECT_NAME: Final[str] = "AI_Editor_Assistant_V31_Personal"
+CONTRACT_VERSION: Final[str] = "31.0.0"
 
 LOCAL_STORAGE_ROOT: Final[Path] = Path("./local_storage")
 UPLOADS_DIR: Final[Path] = LOCAL_STORAGE_ROOT / "uploads"
 EXPORTS_DIR: Final[Path] = LOCAL_STORAGE_ROOT / "exports"
+COLD_DB_DIR: Final[Path] = LOCAL_STORAGE_ROOT / "cold_db"
 
-DATABASE_URL_ENV_VAR: Final[str] = "EDITOR_V30_DATABASE_URL"
-DEFAULT_DATABASE_URL: Final[str] = (
-    "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/ai_editor_v30"
-)
+COLD_DB_DIR_ENV_VAR: Final[str] = "EDITOR_V31_COLD_DB_DIR"
+CATEGORY_STATS_FILENAME: Final[str] = "category_stats.json"
+COLD_STATS_SCHEMA_VERSION: Final[int] = 1
+
 SERVER_HOST: Final[str] = "127.0.0.1"
 SERVER_PORT: Final[int] = 8000
 
@@ -45,7 +47,6 @@ EPUB_IGNORED_TAGS: Final[frozenset[str]] = frozenset(
 
 MICRO_SLICE_CONTEXT_RADIUS: Final[int] = 40
 MAX_VERIFIED_BOOK_TITLE_LENGTH: Final[int] = 30
-JSONL_EXPORT_BATCH_SIZE: Final[int] = 500
 
 # 使用 Unicode 私用區作為技術語法遮罩邊界，避免與任何正常小說字元衝突
 SHIELD_TOKEN_START: Final[str] = "\ue000"
@@ -56,12 +57,12 @@ TARGET_MIDDLE_DOT: Final[str] = "\u00b7"
 STANDARD_ELLIPSIS: Final[str] = "\u2026\u2026"
 
 # ------------------------------------------------------------------------------
-# 2. 七大統計類別 Enum 與二十四項原子規則註冊表
+# 2. 七大統計類別 Enum、冷庫分檔映射與二十四項原子規則註冊表
 # ------------------------------------------------------------------------------
 
 
 class RuleCategory(StrEnum):
-    """對應 PostgreSQL rule_category_stats 資料表之七個法定統計鍵值。"""
+    """對應本地冷資料庫儲存池 category_stats.json 之七個法定統計鍵值。"""
 
     CJK_SANDWICH_PUNCT = "CJK_SANDWICH_PUNCT"
     MIDDLE_DOT_NORM = "MIDDLE_DOT_NORM"
@@ -70,6 +71,27 @@ class RuleCategory(StrEnum):
     REC_CJK_BRACKET = "REC_CJK_BRACKET"
     CORPUS_VERIFIED_BOOK_TITLE = "CORPUS_VERIFIED_BOOK_TITLE"
     REC_CJK_FULLWIDTH_SPACE = "REC_CJK_FULLWIDTH_SPACE"
+
+
+COLD_SLICE_POOL_FILENAMES: Final[Mapping[RuleCategory, str]] = MappingProxyType(
+    {
+        RuleCategory.CJK_SANDWICH_PUNCT: (
+            "micro_slices_cjk_sandwich_punct.jsonl"
+        ),
+        RuleCategory.MIDDLE_DOT_NORM: "micro_slices_middle_dot_norm.jsonl",
+        RuleCategory.REC_ELLIPSIS: "micro_slices_rec_ellipsis.jsonl",
+        RuleCategory.DUPLICATE_PAUSE_PUNCT: (
+            "micro_slices_duplicate_pause_punct.jsonl"
+        ),
+        RuleCategory.REC_CJK_BRACKET: "micro_slices_rec_cjk_bracket.jsonl",
+        RuleCategory.CORPUS_VERIFIED_BOOK_TITLE: (
+            "micro_slices_corpus_verified_book_title.jsonl"
+        ),
+        RuleCategory.REC_CJK_FULLWIDTH_SPACE: (
+            "micro_slices_rec_cjk_fullwidth_space.jsonl"
+        ),
+    }
+)
 
 
 class AtomicRuleId(StrEnum):
@@ -418,8 +440,8 @@ class StorageOperationError(EditorPersonalBaseError):
     """本地端上傳暫存或定稿寫出失敗時拋出。"""
 
 
-class DatabaseOperationError(EditorPersonalBaseError):
-    """本地 PostgreSQL 寫入、查詢或串流匯出異常時拋出。"""
+class ColdDatabaseError(EditorPersonalBaseError):
+    """本地冷資料庫儲存池初始化、格式校驗、讀寫或串流匯出異常時拋出。"""
 
 
 # ------------------------------------------------------------------------------
@@ -475,6 +497,49 @@ class PipelineExecutionResult:
     category_increments: Mapping[RuleCategory, int]
 
 
+class ColdStatsDocument(BaseModel):
+    """本地冷資料庫儲存池 category_stats.json 之結構與邊界校驗契約。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: int = Field(default=COLD_STATS_SCHEMA_VERSION, ge=1)
+    updated_at: datetime
+    counts: dict[RuleCategory, int]
+
+    @field_validator("schema_version")
+    @classmethod
+    def validate_schema_version(cls, version: int) -> int:
+        if version != COLD_STATS_SCHEMA_VERSION:
+            raise ValueError(
+                f"不支援的冷資料庫統計檔版本 {version}，"
+                f"預期版本為 {COLD_STATS_SCHEMA_VERSION}。"
+            )
+        return version
+
+    @field_validator("counts")
+    @classmethod
+    def validate_counts(
+        cls,
+        counts: dict[RuleCategory, int],
+    ) -> dict[RuleCategory, int]:
+        expected_categories = set(RuleCategory)
+        missing_categories = sorted(
+            category.value
+            for category in expected_categories - set(counts.keys())
+        )
+        if missing_categories:
+            missing_summary = ", ".join(missing_categories)
+            raise ValueError(
+                f"冷資料庫統計檔缺少法定類別：{missing_summary}"
+            )
+        for category, count in counts.items():
+            if count < 0:
+                raise ValueError(
+                    f"冷資料庫統計類別 '{category.value}' 計數不可為負數：{count}"
+                )
+        return counts
+
+
 class CategoryStatItem(BaseModel):
     """單一統計類別之累計排行項目契約。"""
 
@@ -512,7 +577,7 @@ class ProcessFileResponse(BaseModel):
 
 
 class MicroSliceExportItem(BaseModel):
-    """供外部 AI 抽檢之單筆 JSONL 微切片匯出契約。"""
+    """供外部 AI 抽檢之單筆 JSONL 微切片匯出與冷庫落盤共用契約。"""
 
     model_config = ConfigDict(frozen=True)
 

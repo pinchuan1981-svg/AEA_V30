@@ -17,7 +17,6 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.engine import Engine
 
 from app.contracts import (
     ALLOWED_SOURCE_EXTENSIONS,
@@ -29,7 +28,7 @@ from app.contracts import (
     UPLOADS_DIR,
     ArchiveCorruptedError,
     CategoryStatsResponse,
-    DatabaseOperationError,
+    ColdDatabaseError,
     EditorPersonalBaseError,
     EmptyContentError,
     GarbledTextError,
@@ -44,7 +43,7 @@ from app.contracts import (
 )
 from app.punctuator import apply_punctuation_rules
 from app.purifier import purify_source_file
-from app.repository import CorrectionRepository, create_database_engine
+from app.repository import ColdDatabaseRepository
 
 _STATIC_DIR: Final[Path] = Path("./static")
 _INDEX_HTML_NAME: Final[str] = "index.html"
@@ -66,14 +65,14 @@ _EXCEPTION_STATUS_MAP: Final[dict[type[EditorPersonalBaseError], int]] = {
     GarbledTextError: int(HTTPStatus.UNPROCESSABLE_ENTITY),
     EmptyContentError: int(HTTPStatus.UNPROCESSABLE_ENTITY),
     StorageOperationError: int(HTTPStatus.INTERNAL_SERVER_ERROR),
-    DatabaseOperationError: int(HTTPStatus.SERVICE_UNAVAILABLE),
+    ColdDatabaseError: int(HTTPStatus.SERVICE_UNAVAILABLE),
 }
 
 
 class CorrectionStore(Protocol):
     """高階管線所依賴之持久化倉儲抽象介面（落實依賴倒置與可測試性）。"""
 
-    def verify_database_ready(self) -> None: ...
+    def verify_cold_db_ready(self) -> None: ...
 
     def persist_correction_batch(
         self,
@@ -95,6 +94,7 @@ class RuntimePaths:
     uploads_dir: Path = UPLOADS_DIR
     exports_dir: Path = EXPORTS_DIR
     static_dir: Path = _STATIC_DIR
+    cold_db_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,6 @@ class _AppDependencies:
 
     paths: RuntimePaths
     repository: CorrectionStore
-    owned_engine: Engine | None
 
 
 # ------------------------------------------------------------------------------
@@ -317,7 +316,7 @@ def execute_correction_pipeline(
     exports_dir: Path,
     repository: CorrectionStore,
 ) -> PipelineExecutionResult:
-    """串接解包、全文標點機械校正、原子定稿與單次微切片落盤及雙表入庫。"""
+    """串接解包、全文標點機械校正、原子定稿與單次微切片落盤及冷庫入庫。"""
     purified_doc = purify_source_file(task.uploaded_path)
     char_count_before = purified_doc.char_count
     detected_encoding = purified_doc.detected_encoding
@@ -374,7 +373,7 @@ def _to_process_response(result: PipelineExecutionResult) -> ProcessFileResponse
 
 
 def _prime_jsonl_stream(stream: Iterator[str]) -> Iterator[str]:
-    """預先推進首筆紀錄，使連線或讀檔錯誤能在送出 HTTP 200 標頭前即時攔截。"""
+    """預先推進首筆紀錄，使冷資料庫儲存池或讀檔錯誤能在送出標頭前即時攔截。"""
     try:
         first_line = next(stream)
     except StopIteration:
@@ -521,43 +520,39 @@ def _register_routes(application: FastAPI, deps: _AppDependencies) -> None:
 def _resolve_dependencies(
     repository: CorrectionStore | None,
     paths: RuntimePaths | None,
-    database_url: str | None,
+    cold_db_dir: Path | str | None,
 ) -> _AppDependencies:
-    """組裝執行期依賴；若未顯式注入倉儲則建立預設本地 PostgreSQL 連線引擎。"""
+    """組裝執行期依賴；若未顯式注入倉儲則建立預設本地冷資料庫儲存池倉儲。"""
     runtime_paths = paths or RuntimePaths()
     if repository is not None:
         return _AppDependencies(
             paths=runtime_paths,
             repository=repository,
-            owned_engine=None,
         )
 
-    engine = create_database_engine(database_url)
+    resolved_cold_db_dir = (
+        cold_db_dir if cold_db_dir is not None else runtime_paths.cold_db_dir
+    )
     return _AppDependencies(
         paths=runtime_paths,
-        repository=CorrectionRepository(engine),
-        owned_engine=engine,
+        repository=ColdDatabaseRepository(resolved_cold_db_dir),
     )
 
 
 def create_app(
     repository: CorrectionStore | None = None,
     paths: RuntimePaths | None = None,
-    database_url: str | None = None,
+    cold_db_dir: Path | str | None = None,
 ) -> FastAPI:
     """建立並組裝單機個人版 FastAPI 應用實例，支援完整依賴注入測試。"""
-    deps = _resolve_dependencies(repository, paths, database_url)
+    deps = _resolve_dependencies(repository, paths, cold_db_dir)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         del application
         ensure_storage_directories(deps.paths)
-        deps.repository.verify_database_ready()
-        try:
-            yield
-        finally:
-            if deps.owned_engine is not None:
-                deps.owned_engine.dispose()
+        deps.repository.verify_cold_db_ready()
+        yield
 
     application = FastAPI(
         title=PROJECT_NAME,
